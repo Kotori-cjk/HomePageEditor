@@ -1,0 +1,7 @@
+{
+  "hero": { "eyebrow": "Hello", "lines": ["A small personal homepage", "Edit and preview it locally"], "primaryLabel": "Explore" },
+  "about": { "quote": "A quiet place for notes and projects.", "text": "This repository contains generic sample content only." },
+  "interests": [{ "id": "sample-interest", "title": "Interests", "items": ["Writing", "Music", "Coding"], "visible": true }],
+  "links": [{ "id": "github", "label": "GitHub", "note": "Public profile", "href": "https://github.com/", "icon": "github", "visible": true }],
+  "defaults": { "cover": "", "background": "" }
+}

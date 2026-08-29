@@ -1,0 +1,3 @@
+[
+  { "id": "sample-project", "title": "Sample Project", "description": "A generic placeholder project.", "url": "https://github.com/", "tags": ["Demo"], "cover": "", "order": 1, "visible": true }
+]
