@@ -85,9 +85,17 @@
   border: 1px solid var(--seika-line); border-radius: 8px; padding: 8px; font: inherit;
 }
 .subject-editor-form textarea { resize: vertical; }
+.project-link-fields {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px;
+  min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px;
+}
+.subject-editor-form .project-local-only { display: flex; align-items: center; }
+.project-local-only input[type="checkbox"] { width: auto; }
+.project-link-fields [data-remove-project] { justify-self: end; }
 .subject-editor #subject-editor-status { margin-top: 8px; color: var(--seika-text); }
 
 @media (max-width: 560px) {
+  .project-link-fields { grid-template-columns: minmax(0, 1fr); }
   .subject-pages { padding: 12px; }
   .subject-page-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .subject-page-reader { border-inline-start: 0; padding-inline-start: 0; }

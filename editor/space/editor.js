@@ -3,6 +3,12 @@ import {
   orderButtons, pageAction as button, readSubjectPack, resourceUrl, setupSubjectPages
 } from './subject-library.js';
 
+const DEFAULT_PROJECT_LINKS = [
+  { title:'算法', url:'algorithm/', localOnly:true },
+  { title:'课程背诵', url:'https://kotori-cjk.github.io/recite/', localOnly:false },
+  { title:'CS Learning', url:'cs-learning/', localOnly:true }
+];
+
 function setupSubjectEditor(library, onChange, showStatus) {
   const dialog = document.getElementById('subject-editor');
   const heading = document.getElementById('subject-editor-title');
@@ -46,8 +52,37 @@ function setupSubjectEditor(library, onChange, showStatus) {
         <label>颜色<select name="color">${Object.entries(COLORS).map(([key, label]) => `<option value="${key}" ${subject?.color === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
       </div>
       <label>简介<textarea name="description" rows="2" maxlength="240">${escapeText(subject?.description || '')}</textarea></label>
+      <label>卡片跳转地址<input name="url" placeholder="留空时打开学科页面" value="${escapeText(subject?.url || '')}"></label>
       <div class="subject-actions"><button class="btn btn-primary" type="submit">保存学科</button>${button('subject-list', '返回学科列表')}</div>
     </form>`);
+  }
+
+  function projectLinkFields(link = {}) {
+    return `<fieldset class="project-link-fields" data-project-link>
+      <label>显示名称<input name="title" maxlength="48" required value="${escapeText(link.title || '')}"></label>
+      <label>跳转地址<input name="url" required value="${escapeText(link.url || '')}"></label>
+      <label class="project-local-only"><input name="localOnly" type="checkbox" ${link.localOnly ? 'checked' : ''}> 仅在本机预览显示</label>
+      <button data-remove-project class="btn btn-secondary btn-sm" type="button">移除</button>
+    </fieldset>`;
+  }
+
+  function showProjectLinks() {
+    const links = library.projectLinks ?? DEFAULT_PROJECT_LINKS;
+    show('项目跳转链接', `<form data-editor="projects" class="subject-editor-form">
+      <div class="subject-editor-form" data-project-links>${links.map(projectLinkFields).join('')}</div>
+      <div class="subject-actions">
+        <button class="btn btn-primary" type="submit">保存链接</button>
+        <button class="btn btn-secondary" data-add-project type="button">新增项目链接</button>
+      </div>
+    </form>`);
+    const fields = body.querySelector('[data-project-links]');
+    fields.addEventListener('click', event => {
+      event.target.closest('[data-remove-project]')?.closest('[data-project-link]').remove();
+    });
+    body.querySelector('[data-add-project]').addEventListener('click', () => {
+      fields.insertAdjacentHTML('beforeend', projectLinkFields());
+      fields.lastElementChild.querySelector('input').focus();
+    });
   }
 
   function editPage(id) {
@@ -139,6 +174,7 @@ function setupSubjectEditor(library, onChange, showStatus) {
       void change(() => handleAction(action.dataset.action, action.dataset.id));
     }
   });
+  document.getElementById('studio-project-links').addEventListener('click', showProjectLinks);
 
   body.addEventListener('change', event => {
     const input = event.target;
@@ -165,19 +201,42 @@ function setupSubjectEditor(library, onChange, showStatus) {
     const form = event.target;
     const data = new FormData(form);
     const value = name => data.get(name).trim();
+    const validUrl = input => {
+      if (!input.value.trim() || resourceUrl(input.value)) return true;
+      status.textContent = '请填写 HTTP、HTTPS 或站内链接。';
+      status.hidden = false;
+      input.focus();
+      return false;
+    };
     void change(async () => {
+      if (form.dataset.editor === 'projects') {
+        const links = [];
+        for (const fields of form.querySelectorAll('[data-project-link]')) {
+          const title = fields.querySelector('[name=title]');
+          const url = fields.querySelector('[name=url]');
+          if (!title.value.trim()) { title.focus(); return; }
+          if (!url.value.trim()) { url.focus(); return; }
+          if (!validUrl(url)) return;
+          links.push({ title:title.value.trim(), url:url.value.trim(), localOnly:fields.querySelector('[name=localOnly]').checked });
+        }
+        await library.writeProjectLinks(links);
+        dialog.close();
+        showStatus('已保存项目跳转链接');
+        return;
+      }
       const next = structuredClone(library.subjects);
       let subject = next.find(item => item.id === subjectId);
       if (form.dataset.editor === 'subject') {
         const name = value('name');
         if (!name) { form.elements.name.focus(); return; }
+        if (!validUrl(form.elements.url)) return;
         const isNew = !subject;
         if (!subject) {
           subject = { id:'subject-' + crypto.randomUUID(), archived:false, pages:[] };
           next.push(subject);
         }
         Object.assign(subject, { name, icon:value('icon') || '📚', category:value('category'),
-          description:value('description'), color:value('color') });
+          description:value('description'), color:value('color'), url:value('url') });
         await library.write(next);
         onChange(isNew ? subject.id : undefined);
         dialog.close();
@@ -186,12 +245,7 @@ function setupSubjectEditor(library, onChange, showStatus) {
       const title = value('title');
       const url = value('url');
       if (!title) { form.elements.title.focus(); return; }
-      if (url && !resourceUrl(url)) {
-        status.textContent = '请填写 HTTP、HTTPS 或站内链接。';
-        status.hidden = false;
-        form.elements.url.focus();
-        return;
-      }
+      if (!validUrl(form.elements.url)) return;
       let page = subject.pages.find(item => item.id === pageId);
       if (!page) {
         page = { id:'page-' + crypto.randomUUID(), files:[] };
@@ -236,7 +290,8 @@ try {
   upload.addEventListener('change', async () => {
     const file = upload.files[0];
     upload.value = '';
-    if (!file || (library.subjects.length && !confirm('导入会替换当前目录、页面和附件。是否继续？'))) return;
+    if (!file || ((library.subjects.length || library.projectLinks !== null) &&
+        !confirm('导入会替换当前目录、页面、附件和项目链接。是否继续？'))) return;
     try {
       await library.importBackup(await readSubjectPack(file));
       render();

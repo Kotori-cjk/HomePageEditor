@@ -57,6 +57,7 @@ function validateCatalog(subjects) {
   for (const subject of subjects) {
     register(subject.id, legacyIds.has(subject.id) ? /^[a-z-]+$/ : /^subject-[0-9a-f-]{36}$/);
     [subject.name, subject.icon, subject.category, subject.description].forEach(checkText);
+    if (subject.url != null && subject.url !== '' && !resourceUrl(subject.url)) throw new Error('学科跳转地址不正确。');
     if (!subject.name.trim() || !Object.hasOwn(COLORS, subject.color) || !Array.isArray(subject.pages)) {
       throw new Error('学科卡片格式不正确。');
     }
@@ -70,6 +71,13 @@ function validateCatalog(subjects) {
       }
     }
   }
+}
+
+function validateProjectLinks(links) {
+  if (links == null) return;
+  if (!Array.isArray(links) || links.some(link =>
+    typeof link?.title !== 'string' || !link.title.trim() || !resourceUrl(link.url) || typeof link.localOnly !== 'boolean'
+  )) throw new Error('项目跳转链接格式不正确。');
 }
 
 function legacyCard(subject) {
@@ -92,9 +100,9 @@ export async function openSubjectLibrary(db, hadLegacyState) {
   if (!catalog) {
     catalog = { revision:0, subjects:hadLegacyState ? LEGACY_SUBJECTS.map(legacyCard) : [] };
   }
-  let { subjects, revision } = catalog;
+  let { subjects, revision, projectLinks = null } = catalog;
 
-  async function write(next, files = new Map(), replace = false) {
+  async function write(next, files = new Map(), replace = false, nextProjectLinks = projectLinks) {
     const previousRevision = revision;
     const nextRevision = revision + 1;
     await new Promise((resolve, reject) => {
@@ -115,26 +123,32 @@ export async function openSubjectLibrary(db, hadLegacyState) {
             if (!kept.has(id)) store.delete(id);
           }
         }
-        store.put({ revision:nextRevision, subjects:next }, CATALOG_KEY);
+        store.put({ revision:nextRevision, subjects:next, projectLinks:nextProjectLinks }, CATALOG_KEY);
       };
       transaction.oncomplete = resolve;
       transaction.onabort = () => reject(stale ? new DOMException('学科目录已在另一处更新，请刷新后再编辑。', 'InvalidStateError') : transaction.error);
     });
     subjects = next;
     revision = nextRevision;
+    projectLinks = nextProjectLinks;
   }
 
   if (!revision) {
     try { await write(subjects); }
     catch (error) {
       if (error.name !== 'InvalidStateError') throw error;
-      ({ subjects, revision } = await read(CATALOG_KEY));
+      ({ subjects, revision, projectLinks = null } = await read(CATALOG_KEY));
     }
   }
 
   return {
     get subjects() { return subjects; },
+    get projectLinks() { return projectLinks; },
     write(next, files) { return write(next, files, true); },
+    writeProjectLinks(links) {
+      validateProjectLinks(links);
+      return write(subjects, undefined, false, links);
+    },
     readFile: read,
     async restoreLegacy(ids) {
       const present = new Set(subjects.map(subject => subject.id));
@@ -143,6 +157,7 @@ export async function openSubjectLibrary(db, hadLegacyState) {
     },
     async exportBackup() {
       const catalog = subjects;
+      const links = projectLinks;
       // Read all blobs before another edit can remove an attachment from the catalog.
       const ids = fileIds(catalog);
       const blobs = await Promise.all(ids.map(read));
@@ -156,11 +171,12 @@ export async function openSubjectLibrary(db, hadLegacyState) {
           reader.readAsDataURL(blobs[index]);
         });
       }
-      return { version:1, subjects:catalog, files };
+      return { version:1, subjects:catalog, files, projectLinks:links ?? undefined };
     },
     async importBackup(backup) {
       if (backup?.version !== 1) throw new Error('学科备份版本不受支持。');
       validateCatalog(backup.subjects);
+      validateProjectLinks(backup.projectLinks);
       const files = new Map();
       for (const id of fileIds(backup.subjects)) {
         const data = backup.files?.[id];
@@ -168,7 +184,7 @@ export async function openSubjectLibrary(db, hadLegacyState) {
         const response = await fetch(data);
         files.set(id, await response.blob());
       }
-      await write(backup.subjects, files, true);
+      await write(backup.subjects, files, true, backup.projectLinks ?? null);
     }
   };
 }
