@@ -28,13 +28,11 @@
 | **HomePage** | `/editor/` | 读取 `sample-content/`，草稿存 `IndexedDB` | 个人主页、随笔、项目与歌单的本地演示编辑与实时预览 |
 | **Space** | `/editor/space/` | 读写当前浏览器 `IndexedDB` | 维护学科卡片、多页 Markdown 读本与附件，导出 JSON 资料包 |
 
-```mermaid
-flowchart LR
-  S["npm run editor (localhost:8000)"] --> H["HomePage 模式 (/editor/)"]
-  S --> P["Space 模式 (/editor/space/)"]
-  H -->|25 步撤销 + 本地 WebP + 网易云代理| V["桌面 / 手机实时预览 (安全禁用发布)"]
-  P -->|学科书架 + Markdown 页 + 附件| J["导出 kotori-seika-subjects.json"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/workflow-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/workflow-light.svg">
+  <img src="docs/workflow-light.svg" alt="HomePageEditor 本机双模式工作流">
+</picture>
 
 ---
 
