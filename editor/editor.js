@@ -323,6 +323,18 @@ document.querySelectorAll('[data-close-dialog]').forEach(button=>button.addEvent
 document.querySelectorAll('[data-preview-size]').forEach(button=>button.addEventListener('click',()=>document.getElementById('preview-dialog').classList.toggle('mobile',button.dataset.previewSize==='mobile')));
 document.getElementById('undo-btn').addEventListener('click',()=>{const previous=history.pop();if(!previous)return;state=previous;markDirty();render();});
 document.getElementById('discard-btn').addEventListener('click',async()=>{if(!window.confirm('放弃当前本机草稿并恢复最近载入的内容？'))return;state=clone(baseData);history=[];await clearDraft();saveState.textContent='草稿已放弃';saveState.classList.remove('dirty');render();});
+document.querySelector('.editor-mode a[href="space/"]').addEventListener('click', async event => {
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !baseData || !saveState.classList.contains('dirty')) return;
+  event.preventDefault();
+  const destination = event.currentTarget.href;
+  clearTimeout(draftTimer);
+  try {
+    await saveDraft();
+    location.assign(destination);
+  } catch {
+    saveState.textContent = '草稿保存失败，请检查本机存储后重试';
+  }
+});
 document.getElementById('asset-upload').addEventListener('change',event=>{uploadAssets(event.target.files||[]);event.target.value='';});
 window.addEventListener('beforeunload',event=>{if(saveState.classList.contains('dirty')){event.preventDefault();event.returnValue='';}});
 

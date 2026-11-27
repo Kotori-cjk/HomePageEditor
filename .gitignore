@@ -1,3 +1,5 @@
 .DS_Store
 Thumbs.db
 *.log
+kotori-seika-subjects*.json
+kotori-seika-backup*.json
