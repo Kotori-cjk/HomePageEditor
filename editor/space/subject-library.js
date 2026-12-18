@@ -278,51 +278,203 @@ export async function readSubjectPack(file) {
 }
 
 
-// Build navigation from rendered Markdown only. Never persist generated markup.
-export function addChapterIndex(body) {
-  const headings = [...body.querySelectorAll('h1,h2,h3,h4,h5,h6')]
-    .filter(node => !node.closest('blockquote,pre') && node.textContent.trim());
-  if (!headings.length) return;
-  const levels = headings.map(node => Number(node.tagName[1]));
-  let chapter = Math.min(...levels);
-  // A single leading document title often precedes the actual chapters.
-  if (levels[0] === chapter && levels.lastIndexOf(chapter) === 0 && headings.length > 1) {
-    chapter = Math.min(...levels.slice(1));
-  }
-  const index = document.createElement('details');
-  index.className = 'chapter-index';
-  index.open = true;
-  index.innerHTML = `<summary>章节目录</summary>
-    <nav aria-label="章节目录"><button type="button" class="chapter-mode" aria-pressed="false">只看章标题</button></nav>`;
+function scrollToReadingTarget(target) {
+  target.scrollIntoView({ block:'start', behavior:'instant' });
+}
+
+// Keep navigation outside the Markdown and the saved note data.
+export function addChapterIndex(content, catalog = null) {
+  const owner = content.closest('#view-notes, #subject-pages');
+  owner.readingEvents?.abort();
+  const events = new AbortController();
+  owner.readingEvents = events;
+  const { signal } = events;
+  const selector = 'h1,h2,h3,h4,h5,h6';
+  if (!catalog && !content.querySelector(selector)) return;
+
+  const layout = document.createElement('div');
+  layout.className = 'reading-layout';
+  content.before(layout);
+  layout.innerHTML = `<aside class="reading-rail" aria-label="阅读目录">
+    <button type="button" class="rail-tab" aria-label="打开目录">
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 5h2m2 0h10M3 10h2m2 0h10M3 15h2m2 0h10"/></svg>目录
+    </button>
+    <div class="rail-panel">
+      <div class="rail-head">
+        <button type="button" class="rail-notes">笔记</button>
+        <button type="button" class="rail-outline">章节</button>
+        <button type="button" class="rail-close" aria-label="收起目录" title="收起目录">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M12 3v14M6 7l3 3-3 3"/></svg>
+        </button>
+      </div>
+      <div class="chapter-index">
+        <div class="chapter-tools"><strong></strong><button type="button" class="chapter-mode"></button></div>
+        <nav aria-label="章节目录"></nav>
+      </div>
+    </div>
+  </aside>`;
+  layout.append(content);
+  const rail = layout.firstElementChild;
+  const tab = rail.querySelector('.rail-tab');
+  const panel = rail.querySelector('.rail-panel');
+  const notes = rail.querySelector('.rail-notes');
+  const outline = rail.querySelector('.rail-outline');
+  const index = rail.querySelector('.chapter-index');
+  const mode = index.querySelector('.chapter-mode');
   const nav = index.querySelector('nav');
-  const mode = nav.querySelector('button');
-  mode.hidden = !levels.some(level => level > chapter);
-  mode.onclick = () => {
-    const compact = nav.classList.toggle('chapters-only');
-    mode.setAttribute('aria-pressed', String(compact));
-    mode.textContent = compact ? '展开小节' : '只看章标题';
-  };
-  headings.forEach((heading, i) => {
-    const link = document.createElement('button');
-    link.type = 'button';
-    link.textContent = heading.textContent.trim();
-    if (levels[i] > chapter) link.className = 'chapter-section';
-    heading.classList.add('chapter-target');
-    heading.tabIndex = -1;
-    link.onclick = () => {
-      index.open = false;
-      nav.querySelector('[aria-current]')?.removeAttribute('aria-current');
-      link.setAttribute('aria-current', 'location');
-      heading.focus({ preventScroll:true });
-      heading.scrollIntoView({ block:'start', behavior:'instant' });
-    };
-    nav.append(link);
-  });
-  index.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-      index.open = false;
-      index.querySelector('summary').focus({ preventScroll:true });
+  if (catalog) panel.append(catalog);
+  else {
+    notes.hidden = true;
+    outline.textContent = '章节目录';
+  }
+  const viewport = layout.closest('.folio-viewport') || window;
+  const narrow = () => rail.offsetWidth === 0;
+  let compact = false;
+  let currentBody;
+  let headings = [];
+  let active;
+  let frame;
+  function setOpen(open) {
+    layout.classList.toggle('rail-closed', !open);
+    tab.setAttribute('aria-expanded', String(open));
+    if (open) schedule();
+  }
+  function showOutline(show) {
+    if (catalog) catalog.hidden = show;
+    index.hidden = !show;
+    notes.setAttribute('aria-pressed', String(!show));
+    outline.setAttribute('aria-pressed', String(show));
+    if (show) schedule();
+  }
+  function togglePanel(open) {
+    // Keep the paragraph under the reader's eye when the column reflows.
+    const bounds = content.getBoundingClientRect();
+    const y = rail.getBoundingClientRect().top + 80;
+    const anchor = document.elementFromPoint(bounds.left + bounds.width / 2, y);
+    const track = !narrow() && content.contains(anchor);
+    const before = track ? anchor.getBoundingClientRect().top : 0;
+    setOpen(open);
+    if (track) {
+      viewport.scrollBy({ top:anchor.getBoundingClientRect().top - before, behavior:'instant' });
     }
+  }
+  function close() {
+    togglePanel(false);
+    tab.focus({ preventScroll:true });
+  }
+  tab.onclick = () => {
+    togglePanel(true);
+    if (narrow()) {
+      const header = document.getElementById('header')?.getBoundingClientRect().bottom || 0;
+      const top = panel.getBoundingClientRect().top;
+      if (top < header || panel.getBoundingClientRect().bottom > innerHeight) {
+        window.scrollBy({ top:top - header - 12, behavior:'instant' });
+      }
+    }
+    (index.hidden ? notes : outline).focus({ preventScroll:true });
+  };
+  rail.querySelector('.rail-close').onclick = close;
+  notes.onclick = () => showOutline(false);
+  outline.onclick = () => showOutline(true);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !document.querySelector('dialog[open]') && panel.getClientRects().length) close();
+  }, { signal });
+  document.addEventListener('pointerdown', event => {
+    if (!rail.contains(event.target) && narrow()) setOpen(false);
+  }, { signal });
+  mode.onclick = () => {
+    compact = !compact;
+    nav.classList.toggle('chapters-only', compact);
+    mode.textContent = compact ? '展开小节' : '只看章';
+    mode.setAttribute('aria-pressed', String(compact));
+    active = null;
+    schedule();
+  };
+  mode.textContent = '只看章';
+
+  function build(body) {
+    currentBody = body;
+    active = null;
+    nav.replaceChildren();
+    headings = body ? [...body.querySelectorAll(selector)].filter(node =>
+      !node.closest('blockquote,pre') && node.textContent.trim()) : [];
+    const levels = headings.map(node => Number(node.tagName[1]));
+    let chapter = Math.min(...levels);
+    const title = levels[0] === chapter && levels.lastIndexOf(chapter) === 0 && levels.length > 1;
+    if (title) chapter = Math.min(...levels.slice(1));
+    mode.hidden = !levels.some(level => level > chapter);
+    index.querySelector('strong').textContent = body?.closest('.note-card')?.querySelector('.note-title-heading')?.textContent ||
+      (body?.id === 'note-preview' ? '写作预览' : '本页大纲');
+    if (!headings.length) nav.textContent = '正文中有 Markdown 标题时，这里会显示章节。';
+    headings.forEach((heading, i) => {
+      const link = document.createElement('button');
+      link.type = 'button';
+      link.textContent = heading.textContent.trim();
+      if (levels[i] > chapter) link.className = 'chapter-section';
+      if (levels[i] > chapter + 1) link.classList.add('chapter-deep');
+      heading.classList.add('chapter-target');
+      heading.tabIndex = -1;
+      link.onclick = () => {
+        if (narrow()) setOpen(false);
+        heading.focus({ preventScroll:true });
+        scrollToReadingTarget(heading);
+        mark(i);
+      };
+      nav.append(link);
+    });
+  }
+  function mark(i) {
+    while (compact && i > 0 && nav.children[i]?.classList.contains('chapter-section')) i--;
+    const link = nav.children[i];
+    if (!link || active === link) return;
+    nav.querySelector('[aria-current]')?.removeAttribute('aria-current');
+    active = link;
+    link.setAttribute('aria-current', 'location');
+    const rect = link.getBoundingClientRect();
+    const bounds = nav.getBoundingClientRect();
+    if (rect.top < bounds.top || rect.bottom > bounds.bottom) nav.scrollTop += rect.top - bounds.top - bounds.height / 3;
+  }
+  function sync() {
+    frame = null;
+    if (signal.aborted || !index.getClientRects().length) return;
+    const line = rail.getBoundingClientRect().top + 42;
+    const bodies = catalog ? content.querySelectorAll('.note-preview, .note-card:not(.collapsed) .note-body') : [content];
+    let body = null;
+    for (const item of bodies) {
+      if (item.getClientRects().length && item.getBoundingClientRect().bottom > line) {
+        body = item;
+        break;
+      }
+    }
+    if (!body && currentBody?.getClientRects().length) body = currentBody;
+    if (body !== currentBody || (headings.length && !headings[0].isConnected)) build(body);
+    let i = 0;
+    while (i + 1 < headings.length && headings[i + 1].getBoundingClientRect().top <= line) i++;
+    mark(i);
+  }
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(sync);
+  }
+  viewport.addEventListener('scroll', schedule, { passive:true, signal });
+  let small = narrow();
+  const resize = new ResizeObserver(() => {
+    if (!content.getClientRects().length) return;
+    if (small !== narrow()) {
+      small = narrow();
+      setOpen(!small);
+    }
+    schedule();
   });
-  body.prepend(index);
+  resize.observe(content);
+  signal.addEventListener('abort', () => resize.disconnect());
+  setOpen(!small);
+  showOutline(!catalog);
+  return {
+    read() {
+      if (narrow()) setOpen(false);
+      showOutline(true);
+      currentBody = undefined;
+    },
+    dismiss() { if (narrow()) setOpen(false); }
+  };
 }
